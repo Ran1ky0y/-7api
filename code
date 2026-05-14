@@ -1,0 +1,2188 @@
+openapi: 3.0.3
+info:
+  title: PetCare Hub API
+  description: |
+    **PetCare Hub** — платформа, объединяющая владельцев домашних животных,
+    приюты, ветеринаров и грумеров.
+
+    Основные возможности:
+    - Учёт здоровья питомцев
+    - Запись на приём к специалистам
+    - Процесс усыновления животных
+    - Сообщество владельцев
+    - Маркетплейс товаров для животных
+
+    ## Аутентификация
+    API использует **JWT Bearer Token**. Получите токен через
+    `POST /auth/login` и передавайте его в заголовке:
+    ```
+    Authorization: Bearer <access_token>
+    ```
+
+    ## Rate Limiting
+    - Аутентифицированные пользователи: **100 запросов/мин**
+    - Публичные эндпоинты: **300 запросов/мин**
+    - При превышении лимита возвращается `429 Too Many Requests`
+
+    ## Версионирование
+    Текущая версия: `v1`. Все эндпоинты имеют префикс `/api/v1`.
+  version: 1.2.0
+  contact:
+    name: PetCare Hub API Support
+    email: api-support@petcarehub.io
+    url: https://developers.petcarehub.io
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: https://api.petcarehub.io/api/v1
+    description: Production
+  - url: https://staging-api.petcarehub.io/api/v1
+    description: Staging
+  - url: http://localhost:3000/api/v1
+    description: Local Development
+
+tags:
+  - name: Auth
+    description: Регистрация, вход, обновление токенов
+  - name: Users
+    description: Управление профилем пользователя
+  - name: Pets
+    description: CRUD операции с питомцами
+  - name: Health Records
+    description: Медицинские записи питомцев
+  - name: Appointments
+    description: Запись на приём к специалистам
+  - name: Adoptions
+    description: Процесс усыновления животных
+  - name: Posts
+    description: Публикации в сообществе
+  - name: Comments
+    description: Комментарии к публикациям
+  - name: Products
+    description: Маркетплейс товаров
+  - name: Orders
+    description: Заказы товаров
+
+# ──────────────────────────────────────────────
+# SECURITY
+# ──────────────────────────────────────────────
+security:
+  - BearerAuth: []
+
+components:
+  # ────────────── SECURITY SCHEMES ──────────────
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT access token. Получите через `POST /auth/login`.
+        Время жизни: 15 минут.
+
+  # ────────────── SCHEMAS ──────────────
+  schemas:
+    # ── Auth ──
+    RegisterRequest:
+      type: object
+      required:
+        - email
+        - password
+        - fullName
+        - role
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: owner@example.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+          description: Минимум 8 символов, 1 заглавная, 1 цифра, 1 спецсимвол
+          example: StrongPass123!
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Анна Смирнова
+        role:
+          $ref: "#/components/schemas/UserRole"
+        phone:
+          type: string
+          pattern: '^\+\d{10,15}$'
+          example: "+79161234567"
+        city:
+          type: string
+          maxLength: 100
+          example: Москва
+
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: owner@example.com
+        password:
+          type: string
+          format: password
+          example: StrongPass123!
+
+    RefreshRequest:
+      type: object
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+
+    TokenPair:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        refreshToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        expiresIn:
+          type: integer
+          description: Время жизни access token в секундах
+          example: 900
+
+    # ── User ──
+    UserRole:
+      type: string
+      enum:
+        - owner
+        - vet
+        - shelter
+        - admin
+      example: owner
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          example: user_7f3d9p2q
+        email:
+          type: string
+          format: email
+          example: owner@example.com
+        fullName:
+          type: string
+          example: Анна Смирнова
+        role:
+          $ref: "#/components/schemas/UserRole"
+        phone:
+          type: string
+          nullable: true
+          example: "+79161234567"
+        city:
+          type: string
+          nullable: true
+          example: Москва
+        avatarUrl:
+          type: string
+          format: uri
+          nullable: true
+          example: https://cdn.petcarehub.io/avatars/user_7f3d9p2q.jpg
+        isVerified:
+          type: boolean
+          example: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 100
+        phone:
+          type: string
+          pattern: '^\+\d{10,15}$'
+        city:
+          type: string
+          maxLength: 100
+        avatarUrl:
+          type: string
+          format: uri
+
+    # ── Pet ──
+    Species:
+      type: string
+      enum:
+        - cat
+        - dog
+        - bird
+        - reptile
+        - rodent
+        - fish
+        - other
+      example: cat
+
+    Gender:
+      type: string
+      enum:
+        - male
+        - female
+        - unknown
+      example: male
+
+    PetStatus:
+      type: string
+      enum:
+        - owned
+        - available_for_adoption
+        - adopted
+        - lost
+        - found
+      example: owned
+
+    CreatePetRequest:
+      type: object
+      required:
+        - name
+        - species
+        - gender
+        - birthDate
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+          example: Барсик
+        species:
+          $ref: "#/components/schemas/Species"
+        breed:
+          type: string
+          maxLength: 100
+          example: Мейн-кун
+        gender:
+          $ref: "#/components/schemas/Gender"
+        birthDate:
+          type: string
+          format: date
+          description: ISO 8601 дата рождения
+          example: "2023-04-15"
+        color:
+          type: string
+          maxLength: 50
+          example: рыжий
+        weight:
+          type: number
+          format: float
+          minimum: 0.01
+          maximum: 500
+          description: Вес в килограммах
+          example: 6.5
+        isNeutered:
+          type: boolean
+          default: false
+          example: true
+        chipNumber:
+          type: string
+          pattern: '^\d{15}$'
+          description: 15-значный номер микрочипа
+          example: "985112345678912"
+        photoUrl:
+          type: string
+          format: uri
+          example: https://cdn.petcarehub.io/pets/barsik.jpg
+        status:
+          $ref: "#/components/schemas/PetStatus"
+        description:
+          type: string
+          maxLength: 2000
+          description: Описание (для усыновления)
+
+    UpdatePetRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        breed:
+          type: string
+          maxLength: 100
+        color:
+          type: string
+          maxLength: 50
+        weight:
+          type: number
+          format: float
+          minimum: 0.01
+        isNeutered:
+          type: boolean
+        chipNumber:
+          type: string
+          pattern: '^\d{15}$'
+        photoUrl:
+          type: string
+          format: uri
+        status:
+          $ref: "#/components/schemas/PetStatus"
+        description:
+          type: string
+          maxLength: 2000
+
+    Pet:
+      type: object
+      properties:
+        id:
+          type: string
+          example: pet_9x8k2m3n
+        name:
+          type: string
+          example: Барсик
+        species:
+          $ref: "#/components/schemas/Species"
+        breed:
+          type: string
+          nullable: true
+          example: Мейн-кун
+        gender:
+          $ref: "#/components/schemas/Gender"
+        birthDate:
+          type: string
+          format: date
+          example: "2023-04-15"
+        color:
+          type: string
+          nullable: true
+          example: рыжий
+        weight:
+          type: number
+          format: float
+          nullable: true
+          example: 6.5
+        isNeutered:
+          type: boolean
+          example: true
+        chipNumber:
+          type: string
+          nullable: true
+          example: "985112345678912"
+        photoUrl:
+          type: string
+          format: uri
+          nullable: true
+        status:
+          $ref: "#/components/schemas/PetStatus"
+        description:
+          type: string
+          nullable: true
+        ownerId:
+          type: string
+          example: user_7f3d9p2q
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    # ── Health Record ──
+    RecordType:
+      type: string
+      enum:
+        - vaccination
+        - examination
+        - surgery
+        - lab_test
+        - weight_check
+        - deworming
+        - allergy
+        - other
+      example: vaccination
+
+    CreateHealthRecordRequest:
+      type: object
+      required:
+        - recordType
+        - title
+        - recordDate
+      properties:
+        recordType:
+          $ref: "#/components/schemas/RecordType"
+        title:
+          type: string
+          minLength: 2
+          maxLength: 200
+          example: Вакцинация от бешенства
+        description:
+          type: string
+          maxLength: 5000
+          example: Вакцина Nobivac Rabies, серия AB1234
+        recordDate:
+          type: string
+          format: date
+          example: "2026-01-15"
+        nextVisitDate:
+          type: string
+          format: date
+          nullable: true
+          description: Дата следующего визита / ревакцинации
+          example: "2027-01-15"
+        vetId:
+          type: string
+          nullable: true
+          description: ID ветеринара, проводившего процедуру
+          example: user_vet_42ab
+        weight:
+          type: number
+          format: float
+          nullable: true
+          description: Вес на момент записи (кг)
+          example: 6.5
+        temperature:
+          type: number
+          format: float
+          nullable: true
+          description: Температура тела (°C)
+          example: 38.5
+        attachments:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+            format: uri
+          description: Ссылки на файлы (анализы, снимки)
+
+    HealthRecord:
+      type: object
+      properties:
+        id:
+          type: string
+          example: hr_abc123
+        petId:
+          type: string
+          example: pet_9x8k2m3n
+        recordType:
+          $ref: "#/components/schemas/RecordType"
+        title:
+          type: string
+          example: Вакцинация от бешенства
+        description:
+          type: string
+          nullable: true
+        recordDate:
+          type: string
+          format: date
+        nextVisitDate:
+          type: string
+          format: date
+          nullable: true
+        vetId:
+          type: string
+          nullable: true
+        weight:
+          type: number
+          format: float
+          nullable: true
+        temperature:
+          type: number
+          format: float
+          nullable: true
+        attachments:
+          type: array
+          items:
+            type: string
+            format: uri
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    # ── Appointment ──
+    AppointmentStatus:
+      type: string
+      enum:
+        - pending
+        - confirmed
+        - cancelled
+        - completed
+        - no_show
+      example: pending
+
+    AppointmentType:
+      type: string
+      enum:
+        - consultation
+        - vaccination
+        - surgery
+        - grooming
+        - checkup
+        - emergency
+        - other
+      example: consultation
+
+    CreateAppointmentRequest:
+      type: object
+      required:
+        - petId
+        - specialistId
+        - appointmentDate
+        - appointmentType
+        - reason
+      properties:
+        petId:
+          type: string
+          example: pet_9x8k2m3n
+        specialistId:
+          type: string
+          description: ID ветеринара или грумера
+          example: user_vet_42ab
+        appointmentDate:
+          type: string
+          format: date-time
+          description: Дата и время приёма (UTC)
+          example: "2026-06-01T10:00:00Z"
+        appointmentType:
+          $ref: "#/components/schemas/AppointmentType"
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 1000
+          example: Ежегодный профилактический осмотр
+        notes:
+          type: string
+          maxLength: 2000
+          nullable: true
+          example: Питомец боится громких звуков
+
+    Appointment:
+      type: object
+      properties:
+        id:
+          type: string
+          example: appt_xyz789
+        petId:
+          type: string
+          example: pet_9x8k2m3n
+        ownerId:
+          type: string
+          example: user_7f3d9p2q
+        specialistId:
+          type: string
+          example: user_vet_42ab
+        appointmentDate:
+          type: string
+          format: date-time
+        appointmentType:
+          $ref: "#/components/schemas/AppointmentType"
+        reason:
+          type: string
+        notes:
+          type: string
+          nullable: true
+        status:
+          $ref: "#/components/schemas/AppointmentStatus"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    UpdateAppointmentStatusRequest:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          $ref: "#/components/schemas/AppointmentStatus"
+        cancellationReason:
+          type: string
+          maxLength: 500
+          nullable: true
+          description: Причина отмены (обязательна при status=cancelled)
+
+    # ── Adoption ──
+    AdoptionStatus:
+      type: string
+      enum:
+        - submitted
+        - under_review
+        - approved
+        - rejected
+        - completed
+        - withdrawn
+      example: submitted
+
+    CreateAdoptionRequest:
+      type: object
+      required:
+        - petId
+        - motivation
+      properties:
+        petId:
+          type: string
+          example: pet_shelter_001
+        motivation:
+          type: string
+          minLength: 50
+          maxLength: 5000
+          description: Мотивационное письмо
+          example: Мы давно мечтали о собаке. У нас частный дом с большим двором...
+        hasOtherPets:
+          type: boolean
+          default: false
+        housingType:
+          type: string
+          enum:
+            - apartment
+            - house
+            - farm
+            - other
+          example: house
+        experienceYears:
+          type: integer
+          minimum: 0
+          description: Опыт содержания животных (лет)
+          example: 5
+
+    Adoption:
+      type: object
+      properties:
+        id:
+          type: string
+          example: adopt_qwe456
+        petId:
+          type: string
+          example: pet_shelter_001
+        applicantId:
+          type: string
+          example: user_7f3d9p2q
+        shelterId:
+          type: string
+          example: user_shelter_01
+        motivation:
+          type: string
+        hasOtherPets:
+          type: boolean
+        housingType:
+          type: string
+        experienceYears:
+          type: integer
+        status:
+          $ref: "#/components/schemas/AdoptionStatus"
+        reviewNote:
+          type: string
+          nullable: true
+          description: Комментарий от приюта
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    UpdateAdoptionStatusRequest:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          $ref: "#/components/schemas/AdoptionStatus"
+        reviewNote:
+          type: string
+          maxLength: 2000
+          nullable: true
+
+    # ── Post ──
+    PostCategory:
+      type: string
+      enum:
+        - question
+        - story
+        - advice
+        - lost_found
+        - photo
+        - other
+      example: story
+
+    CreatePostRequest:
+      type: object
+      required:
+        - title
+        - content
+        - category
+      properties:
+        title:
+          type: string
+          minLength: 5
+          maxLength: 200
+          example: Как приучить котёнка к лотку?
+        content:
+          type: string
+          minLength: 20
+          maxLength: 10000
+          example: Делюсь своим опытом приучения котёнка...
+        category:
+          $ref: "#/components/schemas/PostCategory"
+        tags:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+            maxLength: 30
+          example:
+            - кошки
+            - советы
+            - котёнок
+        imageUrls:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+            format: uri
+
+    Post:
+      type: object
+      properties:
+        id:
+          type: string
+          example: post_mn456
+        authorId:
+          type: string
+          example: user_7f3d9p2q
+        authorName:
+          type: string
+          example: Анна Смирнова
+        title:
+          type: string
+        content:
+          type: string
+        category:
+          $ref: "#/components/schemas/PostCategory"
+        tags:
+          type: array
+          items:
+            type: string
+        imageUrls:
+          type: array
+          items:
+            type: string
+            format: uri
+        likesCount:
+          type: integer
+          example: 42
+        commentsCount:
+          type: integer
+          example: 7
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    # ── Comment ──
+    CreateCommentRequest:
+      type: object
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          example: Отличный совет, спасибо!
+        parentCommentId:
+          type: string
+          nullable: true
+          description: ID родительского комментария (для ответов)
+
+    Comment:
+      type: object
+      properties:
+        id:
+          type: string
+          example: cmt_abc123
+        postId:
+          type: string
+          example: post_mn456
+        authorId:
+          type: string
+          example: user_7f3d9p2q
+        authorName:
+          type: string
+          example: Анна Смирнова
+        content:
+          type: string
+        parentCommentId:
+          type: string
+          nullable: true
+        likesCount:
+          type: integer
+          example: 3
+        createdAt:
+          type: string
+          format: date-time
+
+    # ── Product ──
+    ProductCategory:
+      type: string
+      enum:
+        - food
+        - toys
+        - health
+        - accessories
+        - grooming
+        - housing
+        - other
+      example: food
+
+    Product:
+      type: object
+      properties:
+        id:
+          type: string
+          example: prod_f1g2h3
+        name:
+          type: string
+          example: Корм Royal Canin для кошек 4кг
+        description:
+          type: string
+        category:
+          $ref: "#/components/schemas/ProductCategory"
+        price:
+          type: number
+          format: float
+          description: Цена в рублях
+          example: 3499.00
+        currency:
+          type: string
+          default: RUB
+          example: RUB
+        imageUrls:
+          type: array
+          items:
+            type: string
+            format: uri
+        inStock:
+          type: boolean
+          example: true
+        rating:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 5
+          example: 4.7
+        reviewsCount:
+          type: integer
+          example: 128
+        createdAt:
+          type: string
+          format: date-time
+
+    # ── Order ──
+    OrderStatus:
+      type: string
+      enum:
+        - created
+        - paid
+        - processing
+        - shipped
+        - delivered
+        - cancelled
+        - refunded
+      example: created
+
+    OrderItem:
+      type: object
+      required:
+        - productId
+        - quantity
+      properties:
+        productId:
+          type: string
+          example: prod_f1g2h3
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 99
+          example: 2
+
+    CreateOrderRequest:
+      type: object
+      required:
+        - items
+        - shippingAddress
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/OrderItem"
+        shippingAddress:
+          type: string
+          minLength: 10
+          maxLength: 500
+          example: Москва, ул. Пушкина, д. 10, кв. 25
+        comment:
+          type: string
+          maxLength: 500
+          nullable: true
+
+    Order:
+      type: object
+      properties:
+        id:
+          type: string
+          example: ord_zxc789
+        userId:
+          type: string
+          example: user_7f3d9p2q
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              productId:
+                type: string
+              productName:
+                type: string
+              quantity:
+                type: integer
+              unitPrice:
+                type: number
+                format: float
+              subtotal:
+                type: number
+                format: float
+        totalAmount:
+          type: number
+          format: float
+          example: 6998.00
+        currency:
+          type: string
+          example: RUB
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+        shippingAddress:
+          type: string
+        comment:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    # ── Pagination & Common ──
+    PaginationMeta:
+      type: object
+      properties:
+        currentPage:
+          type: integer
+          example: 1
+        perPage:
+          type: integer
+          example: 20
+        totalItems:
+          type: integer
+          example: 150
+        totalPages:
+          type: integer
+          example: 8
+        hasNextPage:
+          type: boolean
+          example: true
+        hasPrevPage:
+          type: boolean
+          example: false
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          description: Машиночитаемый код ошибки
+          example: VALIDATION_ERROR
+        message:
+          type: string
+          description: Человекочитаемое описание
+          example: Поле birthDate обязательно
+        details:
+          type: array
+          items:
+            type: string
+          description: Детализация ошибок валидации
+          example:
+            - "birthDate: must be a valid ISO date"
+            - "name: must not be empty"
+        traceId:
+          type: string
+          description: ID для трассировки (поддержка)
+          example: trace_abc123def456
+
+    # ── Vet (specialist) search result ──
+    VetProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          example: user_vet_42ab
+        fullName:
+          type: string
+          example: Доктор Иванов Пётр
+        specializations:
+          type: array
+          items:
+            type: string
+          example:
+            - терапия
+            - хирургия
+        city:
+          type: string
+          example: Москва
+        clinicName:
+          type: string
+          nullable: true
+          example: Ветклиника "Лапа"
+        rating:
+          type: number
+          format: float
+          example: 4.9
+        reviewsCount:
+          type: integer
+          example: 234
+        avatarUrl:
+          type: string
+          format: uri
+          nullable: true
+        availableSlots:
+          type: integer
+          description: Количество свободных слотов на ближайшую неделю
+          example: 5
+
+  # ────────────── PARAMETERS ──────────────
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+      description: Номер страницы
+
+    PerPageParam:
+      name: perPage
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+      description: Количество элементов на странице
+
+    SortParam:
+      name: sort
+      in: query
+      schema:
+        type: string
+        default: "-createdAt"
+      description: |
+        Поле сортировки. Префикс `-` = по убыванию.
+        Примеры: `createdAt`, `-createdAt`, `name`, `-price`
+
+  # ────────────── RESPONSES (reusable) ──────────────
+  responses:
+    BadRequest:
+      description: Ошибка валидации
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: VALIDATION_ERROR
+            message: Ошибка валидации входных данных
+            details:
+              - "email: must be a valid email"
+            traceId: trace_abc123
+
+    Unauthorized:
+      description: Не аутентифицирован (отсутствует или невалидный токен)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: UNAUTHORIZED
+            message: Токен отсутствует или истёк
+            traceId: trace_abc123
+
+    Forbidden:
+      description: Нет прав доступа
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: FORBIDDEN
+            message: У вас нет прав для выполнения этого действия
+            traceId: trace_abc123
+
+    NotFound:
+      description: Ресурс не найден
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: NOT_FOUND
+            message: Ресурс не найден
+            traceId: trace_abc123
+
+    Conflict:
+      description: Конфликт (дубликат, несовместимое состояние)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: CONFLICT
+            message: Пользователь с таким email уже существует
+            traceId: trace_abc123
+
+    TooManyRequests:
+      description: Превышен лимит запросов
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          description: Секунд до сброса лимита
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: RATE_LIMIT_EXCEEDED
+            message: Слишком много запросов. Попробуйте через 30 секунд.
+            traceId: trace_abc123
+
+    InternalError:
+      description: Внутренняя ошибка сервера
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: INTERNAL_ERROR
+            message: Произошла непредвиденная ошибка. Обратитесь в поддержку.
+            traceId: trace_abc123
+
+# ──────────────────────────────────────────────
+# PATHS
+# ──────────────────────────────────────────────
+paths:
+  # ═══════════════ AUTH ═══════════════
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Регистрация нового пользователя
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Пользователь успешно зарегистрирован
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: "#/components/schemas/User"
+                  tokens:
+                    $ref: "#/components/schemas/TokenPair"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Вход в систему
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Успешная аутентификация
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: "#/components/schemas/User"
+                  tokens:
+                    $ref: "#/components/schemas/TokenPair"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Неверный email или пароль
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: INVALID_CREDENTIALS
+                message: Неверный email или пароль
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Обновление пары токенов
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "200":
+          description: Новая пара токенов
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenPair"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ═══════════════ USERS ═══════════════
+  /users/me:
+    get:
+      tags: [Users]
+      summary: Получить профиль текущего пользователя
+      responses:
+        "200":
+          description: Профиль пользователя
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      tags: [Users]
+      summary: Обновить профиль текущего пользователя
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRequest"
+      responses:
+        "200":
+          description: Профиль обновлён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /vets:
+    get:
+      tags: [Users]
+      summary: Поиск ветеринаров
+      security: []
+      parameters:
+        - name: city
+          in: query
+          schema:
+            type: string
+          example: Москва
+        - name: specialization
+          in: query
+          schema:
+            type: string
+          example: хирургия
+        - name: minRating
+          in: query
+          schema:
+            type: number
+            format: float
+            minimum: 0
+            maximum: 5
+          example: 4.5
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PerPageParam"
+      responses:
+        "200":
+          description: Список ветеринаров
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VetProfile"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ═══════════════ PETS ═══════════════
+  /pets:
+    post:
+      tags: [Pets]
+      summary: Создать профиль питомца
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePetRequest"
+      responses:
+        "201":
+          description: Питомец создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pet"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    get:
+      tags: [Pets]
+      summary: Получить список своих питомцев
+      parameters:
+        - name: species
+          in: query
+          schema:
+            $ref: "#/components/schemas/Species"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/PetStatus"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PerPageParam"
+        - $ref: "#/components/parameters/SortParam"
+      responses:
+        "200":
+          description: Список питомцев
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Pet"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /pets/{petId}:
+    parameters:
+      - name: petId
+        in: path
+        required: true
+        schema:
+          type: string
+        example: pet_9x8k2m3n
+
+    get:
+      tags: [Pets]
+      summary: Получить профиль питомца по ID
+      responses:
+        "200":
+          description: Профиль питомца
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pet"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      tags: [Pets]
+      summary: Обновить профиль питомца
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePetRequest"
+      responses:
+        "200":
+          description: Профиль обновлён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pet"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    delete:
+      tags: [Pets]
+      summary: Удалить профиль питомца
+      description: Мягкое удаление. Данные сохраняются 30 дней.
+      responses:
+        "204":
+          description: Питомец удалён
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /pets/available:
+    get:
+      tags: [Pets]
+      summary: Животные, доступные для усыновления
+      security: []
+      parameters:
+        - name: species
+          in: query
+          schema:
+            $ref: "#/components/schemas/Species"
+        - name: city
+          in: query
+          schema:
+            type: string
+        - name: gender
+          in: query
+          schema:
+            $ref: "#/components/schemas/Gender"
+        - name: minAge
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+          description: Минимальный возраст (месяцев)
+        - name: maxAge
+          in: query
+          schema:
+            type: integer
+          description: Максимальный возраст (месяцев)
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PerPageParam"
+      responses:
+        "200":
+          description: Список животных для усыновления
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Pet"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ═══════════════ HEALTH RECORDS ═══════════════
+  /pets/{petId}/health-records:
+    parameters:
+      - name: petId
+        in: path
+        required: true
+        schema:
+          type: string
+        example: pet_9x8k2m3n
+
+    post:
+      tags: [Health Records]
+      summary: Добавить медицинскую запись
+      description: Доступно владельцу питомца и назначенному ветеринару.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateHealthRecordRequest"
+      responses:
+        "201":
+          description: Запись создана
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    get:
+      tags: [Health Records]
+      summary: Получить медицинские записи питомца
+      parameters:
+        - name: recordType
+          in: query
+          schema:
+            $ref: "#/components/schemas/RecordType"
+        - name: dateFrom
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: dateTo
+          in: query
+          schema:
+            type: string
+            format: date
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PerPageParam"
+        - $ref: "#/components/parameters/SortParam"
+      responses:
+        "200":
+          description: Список медицинских записей
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/HealthRecord"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ═══════════════ APPOINTMENTS ═══════════════
+  /appointments:
+    post:
+      tags: [Appointments]
+      summary: Создать запись на приём
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAppointmentRequest"
+      responses:
+        "201":
+          description: Запись создана
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Appointment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Слот уже занят
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: SLOT_UNAVAILABLE
+                message: Выбранное время уже занято
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    get:
+      tags: [Appointments]
+      summary: Получить свои записи на приём
+      description: |
+        Для `owner` — записи его питомцев.
+        Для `vet` — записи, назначенные ему.
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/AppointmentStatus"
+        - name: dateFrom
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: dateTo
+          in: query
+          schema:
+            type: string
+            format: date
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PerPageParam"
+        - $ref: "#/components/parameters/SortParam"
+      responses:
+        "200":
+          description: Список записей
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Appointment"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /appointments/{appointmentId}:
+    parameters:
+      - name: appointmentId
+        in: path
+        required: true
+        schema:
+          type: string
+        example: appt_xyz789
+
+    get:
+      tags: [Appointments]
+      summary: Получить запись на приём по ID
+      responses:
+        "200":
+          description: Детали записи
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Appointment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /appointments/{appointmentId}/status:
+    parameters:
+      - name: appointmentId
+        in: path
+        required: true
+        schema:
+          type: string
+
+    patch:
+      tags: [Appointments]
+      summary: Изменить статус записи
+      description: |
+        - Владелец может отменить (`cancelled`)
+        - Ветеринар может подтвердить (`confirmed`), завершить (`completed`), отметить неявку (`no_show`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAppointmentStatusRequest"
+      responses:
+        "200":
+          description: Статус обновлён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Appointment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ═══════════════ ADOPTIONS ═══════════════
+  /adoptions:
+    post:
+      tags: [Adoptions]
+      summary: Подать заявку на усыновление
+      description: Доступно только пользователям с ролью `owner`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAdoptionRequest"
+      responses:
+        "201":
+          description: Заявка создана
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Adoption"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: У вас уже есть активная заявка на этого питомца
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    get:
+      tags: [Adoptions]
+      summary: Получить список заявок
+      description: |
+        - `owner` видит свои заявки
+        - `shelter` видит заявки на своих животных
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/AdoptionStatus"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PerPageParam"
+      responses:
+        "200":
+          description: Список заявок
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Adoption"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /adoptions/{adoptionId}/status:
+    parameters:
+      - name: adoptionId
+        in: path
+        required: true
+        schema:
+          type: string
+
+    patch:
+      tags: [Adoptions]
+      summary: Обновить статус заявки на усыновление
+      description: Доступно только для `shelter` и `admin`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAdoptionStatusRequest"
+      responses:
+        "200":
+          description: Статус обновлён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Adoption"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ═══════════════ POSTS ═══════════════
+  /posts:
+    post:
+      tags: [Posts]
+      summary: Создать публикацию в сообществе
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePostRequest"
+      responses:
+        "201":
+          description: Публикация создана
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    get:
+      tags: [Posts]
+      summary: Лента публикаций
+      security: []
+      parameters:
+        - name: category
+          in: query
+          schema:
+            $ref: "#/components/schemas/PostCategory"
+        - name: tag
+          in: query
+          schema:
+            type: string
+          example: кошки
+        - name: search
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+          description: Полнотекстовый поиск по заголовку и содержимому
+        - name: authorId
+          in: query
+          schema:
+            type: string
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PerPageParam"
+        - $ref: "#/components/parameters/SortParam"
+      responses:
+        "200":
+          description: Список публикаций
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Post"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /posts/{postId}:
+    parameters:
+      - name: postId
+        in: path
+        required: true
+        schema:
+          type: string
+        example: post_mn456
+
+    get:
+      tags: [Posts]
+      summary: Получить публикацию по ID
+      security: []
+      responses:
+        "200":
+          description: Публикация
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ═══════════════ COMMENTS ═══════════════
+  /posts/{postId}/comments:
+    parameters:
+      - name: postId
+        in: path
+        required: true
+        schema:
+          type: string
+
+    post:
+      tags: [Comments]
+      summary: Добавить комментарий к публикации
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCommentRequest"
+      responses:
+        "201":
+          description: Комментарий создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Comment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    get:
+      tags: [Comments]
+      summary: Получить комментарии к публикации
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PerPageParam"
+      responses:
+        "200":
+          description: Список комментариев
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Comment"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ═══════════════ PRODUCTS ═══════════════
+  /products:
+    get:
+      tags: [Products]
+      summary: Каталог товаров
+      security: []
+      parameters:
+        - name: category
+          in: query
+          schema:
+            $ref: "#/components/schemas/ProductCategory"
+        - name: search
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+        - name: minPrice
+          in: query
+          schema:
+            type: number
+            format: float
+            minimum: 0
+        - name: maxPrice
+          in: query
+          schema:
+            type: number
+            format: float
+        - name: inStock
+          in: query
+          schema:
+            type: boolean
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PerPageParam"
+        - $ref: "#/components/parameters/SortParam"
+      responses:
+        "200":
+          description: Список товаров
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Product"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /products/{productId}:
+    parameters:
+      - name: productId
+        in: path
+        required: true
+        schema:
+          type: string
+        example: prod_f1g2h3
+
+    get:
+      tags: [Products]
+      summary: Получить товар по ID
+      security: []
+      responses:
+        "200":
+          description: Детали товара
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ═══════════════ ORDERS ═══════════════
+  /orders:
+    post:
+      tags: [Orders]
+      summary: Создать заказ
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrderRequest"
+      responses:
+        "201":
+          description: Заказ создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Товар закончился на складе
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: OUT_OF_STOCK
+                message: "Товар prod_f1g2h3 отсутствует на складе"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    get:
+      tags: [Orders]
+      summary: Получить список своих заказов
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/OrderStatus"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PerPageParam"
+        - $ref: "#/components/parameters/SortParam"
+      responses:
+        "200":
+          description: Список заказов
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Order"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
